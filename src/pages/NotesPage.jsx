@@ -20,6 +20,10 @@ import useTheme from '../hooks/useTheme';
 import AppNavbar from '../components/app/AppNavbar';
 import CommandPalette from '../components/CommandPalette';
 import {
+  PERMANENT_FOLDER_SLUGS,
+  ensurePermanentFolders,
+} from '../lib/notesApi';
+import {
   buildCollectionTree,
   buildCollectionsMap,
   getAncestorPath,
@@ -84,12 +88,6 @@ const snippetFromContent = (content) => {
   } catch {
     return '';
   }
-};
-
-// ── PERMANENT FOLDER SLUGS (never delete these) ──
-const PERMANENT_FOLDER_SLUGS = {
-  SESSION_NOTES: '__permanent_session_notes__',
-  FOCUS_NOTES: '__permanent_focus_notes__',
 };
 
 const COLLECTION_COLORS = [
@@ -1752,69 +1750,6 @@ function DeleteModal({ onClose, onConfirm, message }) {
       </div>
     </div>
   );
-}
-
-async function ensurePermanentFolders(supabase, userId) {
-  const definitions = [
-    {
-      slug: PERMANENT_FOLDER_SLUGS.SESSION_NOTES,
-      name: 'Session Notes',
-      icon: '🗒️',
-      color: '#5b8fa8',
-    },
-    {
-      slug: PERMANENT_FOLDER_SLUGS.FOCUS_NOTES,
-      name: 'Focus Notes',
-      icon: '🎯',
-      color: '#6b9e6b',
-    },
-  ];
-
-  const ids = {};
-
-  for (const def of definitions) {
-    // Check localStorage cache first (avoids extra DB call on every load)
-    const cacheKey = `pf_${userId}_${def.slug}`;
-    const cached = localStorage.getItem(cacheKey);
-    if (cached) {
-      ids[def.slug] = cached;
-      continue;
-    }
-
-    // Check if it already exists in DB (by matching the icon+color combo as a fingerprint)
-    const { data: existing } = await supabase
-      .from('note_collections')
-      .select('id')
-      .eq('user_id', userId)
-      .eq('name', def.name)
-      .eq('icon', def.icon)
-      .maybeSingle();
-
-    if (existing) {
-      ids[def.slug] = existing.id;
-      localStorage.setItem(cacheKey, existing.id);
-    } else {
-      // Create it
-      const { data: created } = await supabase
-        .from('note_collections')
-        .insert({
-          user_id: userId,
-          name: def.name,
-          icon: def.icon,
-          color: def.color,
-          parent_id: null,
-        })
-        .select()
-        .single();
-
-      if (created) {
-        ids[def.slug] = created.id;
-        localStorage.setItem(cacheKey, created.id);
-      }
-    }
-  }
-
-  return ids; // { '__permanent_session_notes__': 'uuid...', '__permanent_focus_notes__': 'uuid...' }
 }
 
 /* ═══════════════════════════════════════════════════════════════

@@ -15,11 +15,15 @@
  */
 
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useUser } from '@clerk/clerk-react';
 import AppNavbar from '../components/app/AppNavbar';
 import useSupabase from '../hooks/useSupabase';
 import useTheme from '../hooks/useTheme';
+import {
+  PERMANENT_FOLDER_SLUGS,
+  ensurePermanentFolder,
+} from '../lib/notesApi';
 import {
   ArrowLeft,
   ArrowRight,
@@ -564,6 +568,7 @@ function SessionForm({
   onContinue,
   onSaveDirect,
   isSaving,
+  isPlanFlow = false,
   notesHtml,
   onNotesChange,
   notesSaveState,
@@ -741,27 +746,30 @@ function SessionForm({
           )}
 
           <div className="form-foot">
-            <button
-              className="btn btn-outline"
-              onClick={() => {
-                if (validate()) onSaveDirect();
-              }}
-              disabled={isSaving}
-            >
-              {isSaving ? (
-                <Loader2 size={12} className="spin" />
-              ) : (
-                <Save size={12} />
-              )}
-              Save without plan
-            </button>
+            {!isPlanFlow && (
+              <button
+                className="btn btn-outline"
+                onClick={() => {
+                  if (validate()) onSaveDirect();
+                }}
+                disabled={isSaving}
+              >
+                {isSaving ? (
+                  <Loader2 size={12} className="spin" />
+                ) : (
+                  <Save size={12} />
+                )}
+                Save without plan
+              </button>
+            )}
             <button
               className="btn btn-gold"
               onClick={() => {
                 if (validate()) onContinue();
               }}
             >
-              Continue <ArrowRight size={13} />
+              {isPlanFlow ? 'Choose Plan Mode' : 'Continue'}{' '}
+              <ArrowRight size={13} />
             </button>
           </div>
         </div>
@@ -1226,29 +1234,66 @@ function PlanBuilder({ mode, sessionForm, onSave, onBack, isSaving }) {
 ═══════════════════════════════════════════ */
 export default function CreateSessionPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
   const { user } = useUser();
   const { supabase } = useSupabase();
-  const { theme, toggleTheme } = useTheme();
+  useTheme();
+
+  const rawPrefill =
+    location.state &&
+    typeof location.state === 'object' &&
+    location.state.prefill &&
+    typeof location.state.prefill === 'object'
+      ? location.state.prefill
+      : null;
+
+  const isPlanFlow = searchParams.get('plan') === '1';
+  const normalizedDifficulty = String(
+    rawPrefill?.difficulty || '',
+  ).toLowerCase();
+  const initialDifficulty = ['easy', 'medium', 'hard'].includes(
+    normalizedDifficulty,
+  )
+    ? normalizedDifficulty
+    : 'medium';
+  const parsedDuration = Number(rawPrefill?.duration);
+  const initialDuration =
+    Number.isFinite(parsedDuration) && parsedDuration > 0 ? parsedDuration : 60;
+  const hasPrefilledRequiredFields = Boolean(
+    typeof rawPrefill?.title === 'string' &&
+      rawPrefill.title.trim() &&
+      typeof rawPrefill?.subject === 'string' &&
+      rawPrefill.subject.trim(),
+  );
 
   // "form" | "mode" | "ai" | "manual" | "success"
-  const [step, setStep] = useState('form');
-  const [form, setForm] = useState({
-    title: '',
-    subject: '',
+  const [step, setStep] = useState(() =>
+    isPlanFlow && hasPrefilledRequiredFields ? 'mode' : 'form',
+  );
+  const [form, setForm] = useState(() => ({
+    title: typeof rawPrefill?.title === 'string' ? rawPrefill.title : '',
+    subject: typeof rawPrefill?.subject === 'string' ? rawPrefill.subject : '',
     date: new Date().toISOString().split('T')[0],
-    duration: 60,
-    difficulty: 'medium',
-    focus_type: '',
-    goal: '',
-    notes: '',
-  });
-  const [notesHtml, setNotesHtml] = useState('');
+    duration: initialDuration,
+    difficulty: initialDifficulty,
+    focus_type:
+      typeof rawPrefill?.focus_type === 'string' ? rawPrefill.focus_type : '',
+    goal: typeof rawPrefill?.goal === 'string' ? rawPrefill.goal : '',
+    notes: typeof rawPrefill?.notes === 'string' ? rawPrefill.notes : '',
+  }));
+  const [notesHtml, setNotesHtml] = useState(() =>
+    typeof rawPrefill?.notes_html === 'string'
+      ? rawPrefill.notes_html
+      : typeof rawPrefill?.notes === 'string'
+        ? rawPrefill.notes
+        : '',
+  );
   const [notesSaveState, setNotesSaveState] = useState('idle');
   const notesSaveTimer = useRef(null);
   const [isSaving, setSaving] = useState(false);
   const [saveErr, setSaveErr] = useState('');
 
-  const STEPS = ['form', 'mode', 'ai', 'success'];
   const stepIdx = { form: 0, mode: 1, ai: 2, manual: 2, success: 3 };
   const progPct =
     { form: 0, mode: 33, ai: 66, manual: 66, success: 100 }[step] || 0;
@@ -1333,10 +1378,16 @@ export default function CreateSessionPage() {
               })),
           ],
         };
+        const sessionNotesFolderId = await ensurePermanentFolder(
+          supabase,
+          user.id,
+          PERMANENT_FOLDER_SLUGS.SESSION_NOTES,
+        );
         await supabase.from('user_notes').insert({
           user_id: user.id,
           title: `${form.title || 'Session'} — Notes`,
           subject: form.subject || 'Study Session',
+          collection_id: sessionNotesFolderId || null,
           tags: [
             'session-note',
             form.focus_type?.toLowerCase().replace(' ', '-') || 'planned',
@@ -1357,13 +1408,25 @@ export default function CreateSessionPage() {
 
   const heroTitles = {
     form: {
-      tag: 'New Study Session',
-      h1: (
+      tag: isPlanFlow
+        ? 'Study Plan Builder'
+        : rawPrefill
+          ? 'Duplicate Session'
+          : 'New Study Session',
+      h1: isPlanFlow ? (
+        <>
+          Design Your <em>Plan</em>
+        </>
+      ) : (
         <>
           Plan Your <em>Focus</em>
         </>
       ),
-      sub: 'Fill in your session details to get started.',
+      sub: isPlanFlow
+        ? 'Confirm your session details, then choose AI or manual planning.'
+        : rawPrefill
+          ? 'Review and adjust the copied session details to create a new session.'
+          : 'Fill in your session details to get started.',
     },
     mode: {
       tag: 'Choose Approach',
@@ -1465,6 +1528,7 @@ export default function CreateSessionPage() {
                 values={form}
                 onChange={setForm}
                 isSaving={isSaving}
+                isPlanFlow={isPlanFlow}
                 onContinue={() => setStep('mode')}
                 onSaveDirect={() => saveSession(null)}
                 notesHtml={notesHtml}
@@ -1587,6 +1651,7 @@ export default function CreateSessionPage() {
                       goal: '',
                       notes: '',
                     });
+                    setNotesHtml('');
                     setStep('form');
                     setSaveErr('');
                   }}

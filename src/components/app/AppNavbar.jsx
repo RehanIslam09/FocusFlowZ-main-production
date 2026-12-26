@@ -4,6 +4,7 @@
  * All existing styles and logic preserved.
  */
 
+import { useState, useEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { UserButton, useUser } from '@clerk/clerk-react';
 import useTheme from '../../hooks/useTheme';
@@ -17,6 +18,8 @@ import {
   Lightbulb,
   User,
   PenLine,
+  Menu,
+  X,
 } from 'lucide-react';
 
 const NAV_LINKS = [
@@ -32,6 +35,38 @@ export default function AppNavbar() {
   const { theme, toggleTheme } = useTheme();
   const { pathname } = useLocation();
   const { user } = useUser();
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const mobileBtnRef = useRef(null);
+  const closeBtnRef = useRef(null);
+  const prevMobileOpen = useRef(false);
+
+  useEffect(() => {
+    if (!mobileOpen) {
+      if (prevMobileOpen.current) {
+        mobileBtnRef.current?.focus();
+      }
+      prevMobileOpen.current = false;
+      return;
+    }
+
+    prevMobileOpen.current = true;
+    closeBtnRef.current?.focus();
+
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setMobileOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [mobileOpen]);
+
+  useEffect(() => {
+    document.body.style.overflow = mobileOpen ? 'hidden' : '';
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [mobileOpen]);
 
   // Avatar initials for the profile link button
   const initials = user
@@ -235,6 +270,97 @@ export default function AppNavbar() {
                     border-color: var(--amber);
                     box-shadow: 0 0 0 2px rgba(196,145,58,0.35);
                 }
+
+                /* MOBILE MENU BUTTON */
+                .app-nav-mobile-btn {
+                    display: none;
+                    place-items: center;
+                    width: 34px; height: 34px;
+                    border-radius: 5px;
+                    border: 1px solid var(--border);
+                    background: transparent;
+                    color: var(--ink-faint);
+                    cursor: pointer;
+                    transition: background 0.2s, color 0.2s, border-color 0.2s;
+                }
+                .app-nav-mobile-btn:hover {
+                    background: var(--parchment);
+                    color: var(--amber);
+                    border-color: var(--amber);
+                }
+                @media (max-width: 640px) {
+                    .app-nav-mobile-btn { display: grid; }
+                }
+
+                /* MOBILE DRAWER */
+                .app-nav-drawer-backdrop {
+                    position: fixed;
+                    inset: 0;
+                    z-index: 200;
+                    background: rgba(18, 15, 10, 0.55);
+                    backdrop-filter: blur(6px);
+                    -webkit-backdrop-filter: blur(6px);
+                    display: flex;
+                    justify-content: flex-end;
+                }
+                .app-nav-drawer {
+                    width: min(300px, 85vw);
+                    height: 100%;
+                    background: var(--cream);
+                    border-left: 1px solid var(--border);
+                    padding: 18px 16px 28px;
+                    display: flex;
+                    flex-direction: column;
+                    gap: 8px;
+                    overflow-y: auto;
+                    box-shadow: -12px 0 36px rgba(0,0,0,0.22);
+                }
+                .app-nav-drawer-head {
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                    padding-bottom: 14px;
+                    margin-bottom: 8px;
+                    border-bottom: 1px solid var(--border);
+                }
+                .app-nav-drawer-close {
+                    display: grid;
+                    place-items: center;
+                    width: 34px; height: 34px;
+                    border-radius: 5px;
+                    border: 1px solid var(--border);
+                    background: transparent;
+                    color: var(--ink-muted);
+                    cursor: pointer;
+                }
+                .app-nav-drawer-close:hover {
+                    color: var(--amber);
+                    border-color: var(--amber);
+                }
+                .app-nav-drawer-link {
+                    display: flex;
+                    align-items: center;
+                    gap: 10px;
+                    padding: 11px 12px;
+                    border-radius: 6px;
+                    text-decoration: none;
+                    font-family: 'IBM Plex Mono', monospace;
+                    font-size: 0.76rem;
+                    letter-spacing: 0.08em;
+                    text-transform: uppercase;
+                    color: var(--ink-muted);
+                    border: 1px solid transparent;
+                    transition: background 0.15s, color 0.15s, border-color 0.15s;
+                }
+                .app-nav-drawer-link:hover {
+                    background: rgba(196,145,58,0.08);
+                    color: var(--ink);
+                }
+                .app-nav-drawer-link.active {
+                    background: rgba(196,145,58,0.12);
+                    border-color: rgba(196,145,58,0.35);
+                    color: var(--amber);
+                }
             `}</style>
 
       <nav className="app-nav">
@@ -309,9 +435,90 @@ export default function AppNavbar() {
             >
               <UserButton afterSignOutUrl="/" />
             </div>
+
+            <button
+              ref={mobileBtnRef}
+              type="button"
+              className="app-nav-mobile-btn"
+              onClick={() => setMobileOpen((open) => !open)}
+              aria-label={
+                mobileOpen ? 'Close navigation menu' : 'Open navigation menu'
+              }
+              aria-expanded={mobileOpen}
+              aria-controls="app-mobile-drawer"
+            >
+              {mobileOpen ? (
+                <X size={16} strokeWidth={1.8} />
+              ) : (
+                <Menu size={16} strokeWidth={1.8} />
+              )}
+            </button>
           </div>
         </div>
       </nav>
+
+      {mobileOpen && (
+        <div
+          className="app-nav-drawer-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMobileOpen(false);
+          }}
+        >
+          <div
+            id="app-mobile-drawer"
+            className="app-nav-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Application navigation"
+          >
+            <div className="app-nav-drawer-head">
+              <Link
+                to="/dashboard"
+                className="nav-logo"
+                onClick={() => setMobileOpen(false)}
+              >
+                <span className="nav-logo-main">FocusFlow</span>
+                <span className="nav-logo-ai">AI</span>
+              </Link>
+              <button
+                ref={closeBtnRef}
+                type="button"
+                className="app-nav-drawer-close"
+                onClick={() => setMobileOpen(false)}
+                aria-label="Close navigation menu"
+              >
+                <X size={16} strokeWidth={1.8} />
+              </button>
+            </div>
+
+            {NAV_LINKS.map((item) => {
+              const NavIcon = item.icon;
+              return (
+                <Link
+                  key={item.path}
+                  to={item.path}
+                  className={`app-nav-drawer-link${pathname === item.path ? ' active' : ''}`}
+                  aria-current={pathname === item.path ? 'page' : undefined}
+                  onClick={() => setMobileOpen(false)}
+                >
+                  <NavIcon size={15} strokeWidth={1.8} />
+                  {item.label}
+                </Link>
+              );
+            })}
+
+            <Link
+              to="/profile"
+              className={`app-nav-drawer-link${pathname === '/profile' ? ' active' : ''}`}
+              aria-current={pathname === '/profile' ? 'page' : undefined}
+              onClick={() => setMobileOpen(false)}
+            >
+              <User size={15} strokeWidth={1.8} />
+              Profile
+            </Link>
+          </div>
+        </div>
+      )}
     </>
   );
 }

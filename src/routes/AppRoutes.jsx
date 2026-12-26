@@ -15,6 +15,7 @@ import Profile from '../pages/Profile';
 import NotesPage from '../pages/NotesPage';
 import NoteEditor from '../pages/NoteEditor';
 import GraphView from '../components/GraphView';
+import NotFound from '../pages/NotFound';
 
 function ProtectedRoute({ children }) {
   return (
@@ -127,6 +128,9 @@ export default function AppRoutes() {
           </ProtectedRoute>
         }
       />
+
+      {/* Fallback */}
+      <Route path="*" element={<NotFound />} />
     </Routes>
   );
 }

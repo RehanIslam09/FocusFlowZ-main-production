@@ -51,10 +51,15 @@ import {
   Layers,
   Sun,
   Moon,
+  AlertCircle,
 } from 'lucide-react';
 import SessionNotesEditor, {
   htmlToMarkdown,
 } from '../components/SessionNotesEditor';
+import {
+  PERMANENT_FOLDER_SLUGS,
+  ensurePermanentFolder,
+} from '../lib/notesApi';
 
 /* ─────────────── helpers ─────────────── */
 const fmtMins = (m) => {
@@ -266,6 +271,9 @@ html.dark .timer-wrap{background:linear-gradient(135deg,#1a1508,#12100a);border-
 html.dark .complete-card{border-color:rgba(107,158,107,.3)}
 .complete-card.done{background:rgba(58,122,58,.06);border-color:rgba(58,122,58,.2)}
 html.dark .complete-card.done{background:rgba(107,158,107,.08)}
+.complete-feedback{width:100%;margin-top:4px;padding:10px 12px;border-radius:8px;background:rgba(168,58,48,.08);border:1px solid rgba(168,58,48,.28);color:var(--red);font-family:var(--f-mono);font-size:.6rem;line-height:1.55;text-align:left;display:flex;align-items:flex-start;gap:7px}
+html.dark .complete-feedback{background:rgba(192,84,74,.12);border-color:rgba(192,84,74,.32)}
+.complete-feedback svg{flex-shrink:0;margin-top:1px}
 .complete-title{font-family:var(--f-display);font-size:1.1rem;font-weight:400;color:var(--ink)}
 .complete-sub{font-family:var(--f-mono);font-size:.6rem;color:var(--ink3);letter-spacing:.04em;line-height:1.6}
 
@@ -710,6 +718,8 @@ export default function SessionDetail() {
 
   // completion
   const [completing, setCompleting] = useState(false);
+  const completingRef = useRef(false);
+  const [completeFeedback, setCompleteFeedback] = useState('');
   const [showSuccess, setShowSuccess] = useState(false);
   const [loggedMins, setLoggedMins] = useState(0);
 
@@ -840,6 +850,13 @@ export default function SessionDetail() {
             .eq('user_id', user.id)
             .eq('title', noteTitle)
             .maybeSingle();
+          if (!sessionFolderIdRef.current) {
+            sessionFolderIdRef.current = await ensurePermanentFolder(
+              supabase,
+              user.id,
+              PERMANENT_FOLDER_SLUGS.SESSION_NOTES,
+            );
+          }
           const noteContent = {
             type: 'doc',
             content: markdown
@@ -920,6 +937,7 @@ export default function SessionDetail() {
   // Then in toggleStep:
   const toggleStep = useCallback(
     (stepId) => {
+      setCompleteFeedback('');
       setStepsDone((prev) => {
         const n = new Set(prev);
         n.has(stepId) ? n.delete(stepId) : n.add(stepId);
@@ -943,6 +961,7 @@ export default function SessionDetail() {
     async (mins, interrupted = false) => {
       if (!supabase || !user || mins < 1) return;
       setLoggedMins(mins);
+      setCompleteFeedback('');
       await supabase.from('focus_logs').insert({
         session_id: id,
         user_id: user.id,
@@ -958,6 +977,9 @@ export default function SessionDetail() {
 
   const handleStateChange = useCallback((state) => {
     setSessionState(state);
+    if (state === 'paused' || state === 'running') {
+      setCompleteFeedback('');
+    }
   }, []);
 
   const handleTimerDone = useCallback(
@@ -977,66 +999,78 @@ export default function SessionDetail() {
   );
   /* ── complete session ── */
   const handleComplete = async () => {
-    if (!supabase || completing) return;
+    if (!supabase || completing || completingRef.current) return;
 
     const newVal = !session.completed;
 
     // Validate before marking complete
     if (newVal) {
       const hasTime = loggedMins > 0 || sessionState === 'paused';
-      // Fixed — derive it inline
       const allStepsDone =
         steps.length > 0 ? stepsDone.size === steps.length : true;
 
       // If all steps are explicitly done, allow completion regardless of time logged
-      if (allStepsDone) {
-        // fall through — no blocking condition applies
-      } else {
-        if (!hasTime && !allStepsDone) {
+      if (!allStepsDone) {
+        const remaining = steps.length - stepsDone.size;
+        if (!hasTime) {
+          setCompleteFeedback(
+            `Run and pause the focus timer, or complete the remaining ${remaining} plan step${remaining === 1 ? '' : 's'} first.`,
+          );
           return;
         }
         const minTimeThreshold = (session.duration || 25) * 0.5;
-        if (loggedMins > 0 && loggedMins < minTimeThreshold && !allStepsDone) {
+        if (loggedMins > 0 && loggedMins < minTimeThreshold) {
+          const requiredMins = Math.ceil(minTimeThreshold);
+          setCompleteFeedback(
+            `Log at least ${requiredMins}m of focus time (${loggedMins}m logged), or complete the remaining ${remaining} plan step${remaining === 1 ? '' : 's'}.`,
+          );
           return;
         }
       }
     }
 
+    completingRef.current = true;
     setCompleting(true);
-    // ... rest unchanged
+    setCompleteFeedback('');
 
-    // Update sessions table
-    const { error: e1 } = await supabase
-      .from('sessions')
-      .update({ completed: newVal })
-      .eq('id', id);
-    if (e1) {
+    try {
+      // Update sessions table
+      const { error: e1 } = await supabase
+        .from('sessions')
+        .update({ completed: newVal })
+        .eq('id', id);
+      if (e1) {
+        setCompleteFeedback(
+          e1.message || 'Could not update session status. Please try again.',
+        );
+        return;
+      }
+
+      if (newVal) {
+        // Insert completion log
+        await supabase.from('focus_logs').insert({
+          session_id: id,
+          user_id: user?.id,
+          completed: true,
+          duration: session.duration || 0,
+          started_at: new Date().toISOString(),
+          ended_at: new Date().toISOString(),
+        });
+        setShowSuccess(true);
+      } else {
+        // Remove completion logs
+        await supabase
+          .from('focus_logs')
+          .delete()
+          .eq('session_id', id)
+          .eq('completed', true);
+      }
+
+      setSession((s) => ({ ...s, completed: newVal }));
+    } finally {
+      completingRef.current = false;
       setCompleting(false);
-      return;
     }
-
-    if (newVal) {
-      // Insert completion log
-      await supabase.from('focus_logs').insert({
-        session_id: id,
-        user_id: user?.id,
-        completed: true,
-        duration: session.duration || 0,
-        started_at: new Date().toISOString(),
-        ended_at: new Date().toISOString(),
-      });
-      setShowSuccess(true);
-    } else {
-      // Remove completion logs
-      await supabase
-        .from('focus_logs')
-        .delete()
-        .eq('session_id', id)
-        .eq('completed', true);
-    }
-
-    setSession((s) => ({ ...s, completed: newVal }));
-    setCompleting(false);
   };
 
   /* ── render ── */
@@ -1747,6 +1781,12 @@ export default function SessionDetail() {
                     </>
                   )}
                 </button>
+                {completeFeedback && (
+                  <div className="complete-feedback" role="alert">
+                    <AlertCircle size={13} />
+                    <span>{completeFeedback}</span>
+                  </div>
+                )}
               </div>
 
               {/* INFO */}

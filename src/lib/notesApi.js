@@ -63,6 +63,79 @@ export async function deleteNote(supabase, noteId) {
   if (error) throw new Error(error.message);
 }
 
+export const PERMANENT_FOLDER_SLUGS = {
+  SESSION_NOTES: '__permanent_session_notes__',
+  FOCUS_NOTES: '__permanent_focus_notes__',
+};
+
+const PERMANENT_FOLDER_DEFS = [
+  {
+    slug: PERMANENT_FOLDER_SLUGS.SESSION_NOTES,
+    name: 'Session Notes',
+    icon: '🗒️',
+    color: '#5b8fa8',
+  },
+  {
+    slug: PERMANENT_FOLDER_SLUGS.FOCUS_NOTES,
+    name: 'Focus Notes',
+    icon: '🎯',
+    color: '#6b9e6b',
+  },
+];
+
+/* ─────────────────────────────────────────────────────────────
+   ensurePermanentFolder / ensurePermanentFolders
+   Looks up permanent folder by localStorage cache first, then
+   queries note_collections before creating to prevent duplicates.
+─────────────────────────────────────────────────────────────── */
+export async function ensurePermanentFolder(supabase, userId, slug) {
+  if (!supabase || !userId) return null;
+  const def = PERMANENT_FOLDER_DEFS.find((d) => d.slug === slug);
+  if (!def) return null;
+
+  const cacheKey = `pf_${userId}_${def.slug}`;
+  const cached = localStorage.getItem(cacheKey);
+  if (cached) return cached;
+
+  const { data: existingRows, error: lookupError } = await supabase
+    .from('note_collections')
+    .select('id')
+    .eq('user_id', userId)
+    .eq('name', def.name)
+    .eq('icon', def.icon)
+    .limit(1);
+
+  if (!lookupError && existingRows?.[0]?.id) {
+    localStorage.setItem(cacheKey, existingRows[0].id);
+    return existingRows[0].id;
+  }
+
+  const { data: created, error: insertError } = await supabase
+    .from('note_collections')
+    .insert({
+      user_id: userId,
+      name: def.name,
+      icon: def.icon,
+      color: def.color,
+      parent_id: null,
+    })
+    .select('id')
+    .single();
+
+  if (insertError || !created?.id) return null;
+  localStorage.setItem(cacheKey, created.id);
+  return created.id;
+}
+
+export async function ensurePermanentFolders(supabase, userId) {
+  const ids = {};
+  for (const def of PERMANENT_FOLDER_DEFS) {
+    const id = await ensurePermanentFolder(supabase, userId, def.slug);
+    if (id) ids[def.slug] = id;
+  }
+  return ids;
+}
+
 /* ─────────────────────────────────────────────────────────────
    deleteCollection
    Child collections cascade via DB (ON DELETE CASCADE).

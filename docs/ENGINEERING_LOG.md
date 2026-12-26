@@ -51,3 +51,35 @@
 3. **Duplicate / Legacy Files**: Confirm permission in Milestone 02 to delete `src/pages/Dashboard_backup.jsx`, unused `src/components/XPRewardModal.jsx` (or wire it up), and unused assets (`src/assets/hero.png`, `src/assets/react.svg`, `src/App.css`).
 4. **Canonical XP Formula**: Confirm `src/hooks/useUserProgress.js` (`duration * 2 * difficultyMult + 50`) as the single source of truth so `DailyProgressStrip` and `Analytics` predictions can be aligned to it.
 5. **Licensing & Deployment Target**: Add a `LICENSE` file if open-source (currently private with no license) and confirm your target hosting platform (e.g., Vercel, Netlify, Cloudflare Pages) so SPA rewrite rules can be added.
+
+---
+
+## Milestone 02 — High-Impact Quick Wins (2026-12-26)
+
+- **Branch**: `development` (starting from commit `c0d00158ecc7d214d87c07d0f8cc6162a5da105c`)
+- **Files Created**:
+  - `src/context/ThemeContext.js`
+  - `src/pages/NotFound.jsx`
+- **Files Modified**:
+  - `src/context/ThemeProvider.jsx`
+  - `src/hooks/useTheme.js`
+  - `src/lib/notesApi.js`
+  - `src/pages/NotesPage.jsx`
+  - `src/pages/CreateSession.jsx`
+  - `src/pages/SessionDetail.jsx`
+  - `src/components/app/AppNavbar.jsx`
+  - `src/routes/AppRoutes.jsx`
+  - `docs/ROADMAP.md`, `docs/KNOWN_ISSUES.md`, `docs/ENGINEERING_LOG.md`
+
+### Key Implementation Decisions
+1. **Theme Context Separation (`ThemeContext.js` + `ThemeProvider.jsx` + `hooks/useTheme.js`)**: Separated `ThemeContext` into its own file so `ThemeProvider.jsx` exports only a React component (satisfying `react-refresh/only-export-components`) while `hooks/useTheme.js` consumes `ThemeContext` with an explicit provider guard—preserving all existing `import useTheme` call sites.
+2. **Permanent Folder Sharing (`src/lib/notesApi.js`)**: Extracted `PERMANENT_FOLDER_SLUGS`, `ensurePermanentFolder`, and `ensurePermanentFolders` into `notesApi.js` using `localStorage` cache + DB lookup (`.limit(1)`) before insertion so `CreateSession.jsx`, `NotesPage.jsx`, and `SessionDetail.jsx` share one deduplicated lookup path.
+3. **Planning Intent (`?plan=1`) & Duplication (`state.prefill`)**: In `CreateSession.jsx`, `prefill` is sanitized (excluding original IDs/completion flags, normalizing `difficulty` and `duration`). When `?plan=1` is set and required `title`/`subject` are already prefilled, the flow opens directly on `'mode'`; otherwise it stays on `'form'` with Study Plan Builder framing and hides `"Save without plan"` so required session fields are validated before entering `PlanBuilder`.
+4. **Mobile Drawer & 404 Route**: Added an accessible mobile navigation drawer to `AppNavbar.jsx` (`aria-label`, `aria-expanded`, `aria-controls`, `role="dialog"`, `aria-modal="true"`, Escape handling, body scroll lock, focus restoration) and a `*` catch-all `<NotFound />` route adapting CTAs to `useAuth().isSignedIn`.
+5. **Session Completion Feedback (`SessionDetail.jsx`)**: Preserved existing completion validation rules (`allStepsDone` or `hasTime` + `>= 50%` duration threshold), added `completingRef` double-submit guard, surfaced clear inline `role="alert"` feedback when blocked or on Supabase error, and cleared feedback directly in step/timer handlers to stay compliant with React 19 `react-hooks/set-state-in-effect`.
+
+### Validation Results (Milestone 02)
+- **`npm run build`**: **Passed** (exit `0`, `1.71s`, `3,373` modules, `dist/assets/index-BNoczhRF.js` `2,696.13 kB` / `751.67 kB` gzip).
+- **`npm run lint`**: **Exited `1`** with **107 problems (89 errors, 18 warnings)** — down from baseline **111 problems (93 errors, 18 warnings)** (`-4` errors, `0` new violations introduced). `ThemeContext.js`, `ThemeProvider.jsx`, `useTheme.js`, `notesApi.js`, `NotFound.jsx`, and `AppRoutes.jsx` report 0 ESLint issues.
+- **Outstanding Limitation**: Live browser/runtime verification against Clerk & Supabase was not possible because no `.env` file (`VITE_CLERK_PUBLISHABLE_KEY`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`) exists in this workspace.
+

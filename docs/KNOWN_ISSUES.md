@@ -12,29 +12,26 @@ All entries below are verified directly from repository source code, lint output
 - **Description**: Both functions issue direct browser `fetch('https://api.anthropic.com/v1/messages', ...)` POST requests with only `'Content-Type': 'application/json'`. No `x-api-key`, `anthropic-version`, or server-side proxy exists.
 - **Reproduction**: Open `/create-session`, fill details, choose "Generate with AI", or open `/notes/:id` and run `/ai-continue` in SlashMenu. The network call fails with HTTP 401 / CORS error.
 
-### KI-002 — `AppNavbar` Hides All Navigation Links on Mobile (`<= 640px`) With No Fallback Menu
+### KI-002 — `AppNavbar` Hides All Navigation Links on Mobile (`<= 640px`) *(Fixed in Code — Milestone 02, Pending Live Browser Check)*
 - **Severity**: High (Mobile UX blocker)
-- **File**: `src/components/app/AppNavbar.jsx` (lines 144–146, 237–312)
-- **Description**: `@media (max-width: 640px)` sets `.nav-links { display: none; }`, and unlike `src/components/landing/Navbar.jsx`, `AppNavbar` renders no mobile hamburger button or drawer.
-- **Reproduction**: Open any authenticated page (e.g. `/dashboard`) at viewport width `<= 640px`. Only logo, theme button, and profile initials remain visible.
+- **File**: `src/components/app/AppNavbar.jsx`
+- **Resolution (2026-12-26)**: Added an accessible mobile menu toggle button (`aria-label`, `aria-expanded`, `aria-controls`) and slide-over navigation drawer (`role="dialog"`, `aria-modal="true"`, Escape key dismissal, body scroll lock, focus restoration) exposing all 6 nav routes plus `/profile` at `<= 640px`. Desktop navigation unchanged. Pending runtime verification with live Clerk env vars.
 
-### KI-003 — ESLint Fails With 111 Problems (93 Errors, 18 Warnings)
+### KI-003 — ESLint Fails With 107 Problems (89 Errors, 18 Warnings)
 - **Severity**: High (CI / Code quality gate broken)
-- **File**: Repository-wide across 25 files (`npm run lint`)
-- **Description**: `npm run lint` exits with code 1 due to 67 `no-unused-vars`, 10 `react-hooks/set-state-in-effect`, 10 `react-hooks/exhaustive-deps`, 8 unused disable directives, 6 `react-refresh/only-export-components`, 3 `react-hooks/purity`, 2 `react-hooks/static-components`, 2 declaration-order errors, and 3 miscellaneous errors.
+- **File**: Repository-wide across 24 files (`npm run lint`)
+- **Description**: `npm run lint` exits with code 1 (reduced from 111 problems: 93 errors, 18 warnings in Milestone 01 to 107 problems: 89 errors, 18 warnings after Milestone 02 fixes). Remaining issues are pre-existing `no-unused-vars`, `react-hooks/set-state-in-effect`, `react-hooks/exhaustive-deps`, unused disable directives, `react-refresh/only-export-components`, `react-hooks/purity`, `react-hooks/static-components`, declaration-order errors, and miscellaneous errors.
 - **Reproduction**: Run `npm run lint`.
 
-### KI-004 — `CreateSession` Ignores Duplicate Prefill State & `?plan=1` Query Parameter
+### KI-004 — `CreateSession` Ignores Duplicate Prefill State & `?plan=1` Query Parameter *(Fixed in Code — Milestone 02, Pending Live Runtime Check)*
 - **Severity**: Medium (Broken cross-page workflows)
-- **Files**: `src/pages/Sessions.jsx` (line 1412), `src/pages/Dashboard.jsx` (lines 5123, 5332), `src/pages/CreateSession.jsx` (lines 1226–1246)
-- **Description**: `Sessions.jsx` `handleDuplicate` navigates to `/create-session` with `{ state: { prefill: ... } }`, and `Dashboard.jsx` navigates to `/create-session?plan=1`. `CreateSession.jsx` never imports `useLocation` or `useSearchParams` and always initializes an empty form at `step = 'form'`.
-- **Reproduction**: Click the Duplicate (`Copy`) button on any session card in `/sessions` or click "Session Plan" on `/dashboard`; `/create-session` opens blank.
+- **Files**: `src/pages/Sessions.jsx`, `src/pages/Dashboard.jsx`, `src/pages/CreateSession.jsx`
+- **Resolution (2026-12-26)**: `CreateSession.jsx` now safely reads `location.state?.prefill` (normalizing duration/difficulty and excluding original ID/completion flags) and `?plan=1` (`useSearchParams`). Session duplication prepopulates the form to insert a new row, and `?plan=1` activates Study Plan Builder mode (jumping directly to `'mode'` if required fields are already prefilled). Pending live Supabase runtime verification.
 
-### KI-005 — Dual Theme State Desynchronizes Dark Mode Across Components
+### KI-005 — Dual Theme State Desynchronizes Dark Mode Across Components *(Fixed in Code — Milestone 02, Pending Live Browser Check)*
 - **Severity**: Medium (UI bug)
-- **Files**: `src/context/ThemeProvider.jsx`, `src/hooks/useTheme.js`, `src/components/app/AppNavbar.jsx`, `src/pages/FocusInsights.jsx`, `src/pages/NoteEditor.jsx`, `src/pages/NotesPage.jsx`, `src/pages/Analytics.jsx`, `src/pages/Profile.jsx`
-- **Description**: `main.jsx` mounts `<ThemeProvider>`, but `AppNavbar` and all pages import `hooks/useTheme.js` (a standalone `useState` hook instead of `useContext`). Toggling theme inside `AppNavbar` updates `document.documentElement.classList` and `localStorage`, but does not update the `theme` state inside the active page (affecting JS-computed props like `isDark` passed to `BadgeStore`, `DailyCommissions`, `SubjectBreakdown`, `LevelUpModal`, and `Chart.js` border colors).
-- **Reproduction**: Open `/insights`, click the theme toggle in `AppNavbar` vs the toggle in the page topbar; `isDark`-driven JS colors do not update until reload.
+- **Files**: `src/context/ThemeContext.js`, `src/context/ThemeProvider.jsx`, `src/hooks/useTheme.js`
+- **Resolution (2026-12-26)**: Extracted `ThemeContext` into `src/context/ThemeContext.js` and updated `src/hooks/useTheme.js` to consume `useContext(ThemeContext)` from `ThemeProvider`, removing duplicate local `useState`/`useEffect` hooks. Pending live browser verification.
 
 ### KI-006 — Account Deletion Leaves Orphaned User Data in 6 Supabase Tables
 - **Severity**: High (Privacy / Data integrity)
@@ -56,7 +53,7 @@ All entries below are verified directly from repository source code, lint output
 ## 2. Incomplete Implementations & Broken Wiring
 
 1. **Non-Functional Drag Handle in `BlockMenu.jsx`**: Renders a `GripVertical` icon titled `"Drag to reorder"`, while a code comment admits drag-and-drop is omitted (`actual DnD omitted without paid extension`). Reordering only works via the `⋮` Up/Down buttons.
-2. **Note Creation in `CreateSession.jsx` Omits `collection_id`**: Unlike `SessionDetail.jsx` (syncs to `Session Notes` folder) and `FocusMode.jsx` (syncs to `Focus Notes` folder), `CreateSession.jsx` (line 1336) inserts into `user_notes` with no `collection_id`, leaving session notes uncategorized at root.
+2. **Note Creation in `CreateSession.jsx` & `SessionDetail.jsx` Collection Assignment *(Fixed in Code — Milestone 02)***: Extracted `ensurePermanentFolder` / `ensurePermanentFolders` into `src/lib/notesApi.js` and wired `CreateSession.jsx` (and `SessionDetail.jsx` fallback) to assign the permanent `Session Notes` folder ID without duplicating folders. Note: `Sessions.jsx` inline notes (`handleNotesChange`) and `FocusMode.jsx` (`Focus Notes` folder) still rely on `localStorage` or omit `collection_id`.
 3. **`NoteEditor.jsx` Selects All Text on Load & Saves Immediately**: Lines 861–880 select the entire TipTap document on load (`selectAll().setFontFamily(fontDef.stack)`) if a font is set, and line 900 triggers `triggerSave()` immediately on metadata hydration.
 4. **Unresolved `[[wikilinks]]` Styling & Persistence Gap**: `NoteEditor.jsx` CSS styles `.ne-internal-link.unresolved`, and `extractWikiLinks` falls back to raw `[[text]]` with `noteId: null`, but raw `[[text]]` is never rendered with `.ne-internal-link.unresolved` or auto-converted to `InternalLinkMark`, and deleted target notes aren't flagged visually.
 5. **Commented-Out / Orphaned Components**:
