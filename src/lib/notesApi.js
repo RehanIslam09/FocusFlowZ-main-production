@@ -105,7 +105,9 @@ export async function ensurePermanentFolder(supabase, userId, slug) {
     .eq('icon', def.icon)
     .limit(1);
 
-  if (!lookupError && existingRows?.[0]?.id) {
+  if (lookupError) return null;
+
+  if (existingRows?.[0]?.id) {
     localStorage.setItem(cacheKey, existingRows[0].id);
     return existingRows[0].id;
   }

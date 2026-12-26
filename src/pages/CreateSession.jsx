@@ -1271,6 +1271,7 @@ export default function CreateSessionPage() {
   const [step, setStep] = useState(() =>
     isPlanFlow && hasPrefilledRequiredFields ? 'mode' : 'form',
   );
+  const [isDuplicated, setIsDuplicated] = useState(() => Boolean(rawPrefill));
   const [form, setForm] = useState(() => ({
     title: typeof rawPrefill?.title === 'string' ? rawPrefill.title : '',
     subject: typeof rawPrefill?.subject === 'string' ? rawPrefill.subject : '',
@@ -1410,7 +1411,7 @@ export default function CreateSessionPage() {
     form: {
       tag: isPlanFlow
         ? 'Study Plan Builder'
-        : rawPrefill
+        : isDuplicated
           ? 'Duplicate Session'
           : 'New Study Session',
       h1: isPlanFlow ? (
@@ -1424,7 +1425,7 @@ export default function CreateSessionPage() {
       ),
       sub: isPlanFlow
         ? 'Confirm your session details, then choose AI or manual planning.'
-        : rawPrefill
+        : isDuplicated
           ? 'Review and adjust the copied session details to create a new session.'
           : 'Fill in your session details to get started.',
     },
@@ -1652,6 +1653,7 @@ export default function CreateSessionPage() {
                       notes: '',
                     });
                     setNotesHtml('');
+                    setIsDuplicated(false);
                     setStep('form');
                     setSaveErr('');
                   }}
